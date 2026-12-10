@@ -1053,7 +1053,15 @@ function importBackup(txt){
 var A={
   go:function(a){go(a)},
   'export':function(){
-    try{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([backupText()],{type:'application/json'}));a.download='norma-backup-'+dayKey(Date.now())+'.json';
+    var name='norma-backup-'+dayKey(Date.now())+'.json',txt=backupText();
+    if(window.claude&&typeof window.claude.use==='function'){
+      window.claude.use('downloads').then(function(dl){
+        if(!dl){toast('Download is not available here. Use Copy as text.');return}
+        return dl.save({filename:name,data:txt}).then(function(){toast('Backup saved')},function(e){if(e&&e.code==='declined')return;toast('Could not save the file. Use Copy as text.')});
+      },function(){toast('Download is not available here. Use Copy as text.')});
+      return;
+    }
+    try{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;
       document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},2000);toast('Downloading backup. Nothing came? Use Copy as text.')}
     catch(e){toast('Download blocked here. Use Copy as text.')}
   },
