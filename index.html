@@ -761,8 +761,8 @@ V.live=function(){
   ensureOrders(c);recalc(c);
   var h='<header class="top"><div class="l"><button class="iconbtn" data-act="go" data-arg="home" aria-label="Back to home">'+ic('back')+'</button><div class="ctx"><h1 class="stamp live"><b>'+fmtShort(c.startedAt)+'</b><span>'+esc(c.productName)+'</span></h1><p>'+esc(c.start)+'–'+esc(c.end)+'</p></div></div><button class="btn sm" data-act="end-ask">End day</button></header>';
   h+='<section class="tag ok" id="pace" aria-label="Total progress">'+progressInner(c)+'</section>';
-  h+='<div class="counters">'+okTag(c)+'<div class="pair">'+smallTag('s','S','Service',c.s)+smallTag('wo','WO','Write off',c.wo,!!c.woTypes)+'</div></div>';
   h+=orderCard(c);
+  h+='<div class="counters">'+okTag(c)+'<div class="pair">'+smallTag('s','S','Service',c.s)+smallTag('wo','WO','Write off',c.wo,!!c.woTypes)+'</div></div>';
   if(c.woTypes){
     h+='<section class="mod" id="wo-types"><div class="mod-h"><h2>WO types</h2><span class="r">'+c.wo+' today</span></div><div class="zgrid">'+
       c.woTypes.map(function(w,i){
@@ -946,6 +946,12 @@ V.settings=function(){
     '<div class="duo"><div class="field"><label for="m-start">Morning start</label><input class="input" type="time" id="m-start" value="'+esc(st.shifts.morning.start)+'"></div><div class="field"><label for="m-end">Morning end</label><input class="input" type="time" id="m-end" value="'+esc(st.shifts.morning.end)+'"></div></div>'+
     '<div class="duo"><div class="field"><label for="a-start">Afternoon start</label><input class="input" type="time" id="a-start" value="'+esc(st.shifts.afternoon.start)+'"></div><div class="field"><label for="a-end">Afternoon end</label><input class="input" type="time" id="a-end" value="'+esc(st.shifts.afternoon.end)+'"></div></div></section>';
   h+='<button class="btn ink tall block" data-act="settings-save">Save settings</button>';
+  h+='<section class="mod"><div class="mod-h"><h2>Backup</h2><span class="r">'+S.days.length+' shifts</span></div>'+
+    '<p class="hint">Move your shifts to another phone or to the other copy of this app. Import only adds shifts you do not have yet. Nothing is deleted.</p>'+
+    '<div class="navrow"><button class="btn" data-act="export">Download file</button><button class="btn" data-act="export-copy">'+ic('copy')+' Copy as text</button></div>'+
+    '<label class="btn block" for="imp-file">Import from file</label><input type="file" id="imp-file" accept=".json,application/json,text/plain" hidden>'+
+    '<textarea class="input" id="imp-text" placeholder="…or paste backup text here" style="min-height:96px" autocomplete="off"></textarea>'+
+    '<button class="btn" data-act="import-text">Import pasted text</button></section>';
   return h+foot();
 };
 
@@ -1029,8 +1035,34 @@ function setCount(field,v){
   ensureOrders(c);addNok(c,d,field);c[field]=v;recalc(c);saveCurrent();return true;
 }
 function bumpWo(i,n){var c=S.current,w=c.woTypes[i];n=Math.max(n,-w.count);if(!n)return;ensureOrders(c);addNok(c,n,'wo');w.count+=n;c.wo+=n;recalc(c);saveCurrent()}
+function backupText(){
+  return JSON.stringify({app:'normaTracker',version:1,exportedAt:Date.now(),settings:S.settings,settingsUpdated:S.settingsUpdated,current:S.current,currentUpdated:S.currentUpdated,
+    days:S.days.map(function(d){var c=clone(d);delete c._synced;return c})});
+}
+function importBackup(txt){
+  var b;try{b=JSON.parse(String(txt||'').trim())}catch(e){toast('That is not a Norma Tracker backup.');return}
+  if(!b||b.app!=='normaTracker'||!Array.isArray(b.days)){toast('That is not a Norma Tracker backup.');return}
+  var have={},added=0,setMsg='';S.days.forEach(function(d){have[d.id]=1});
+  b.days.forEach(function(d){if(d&&d.id&&d.startedAt&&!have[d.id]){d.kind='day';S.days.push(d);have[d.id]=1;saveDay(d);added++}});
+  S.days.sort(function(x,y){return y.startedAt-x.startedAt});
+  if(b.settings&&Array.isArray(b.settings.products)&&b.settings.products.length&&(b.settingsUpdated||0)>S.settingsUpdated){S.settings=normSettings(clone(b.settings));applyTheme();saveSettings();setMsg='settings'}
+  if(!S.current&&b.current&&b.current.id&&!have[b.current.id]){S.current=clone(b.current);saveCurrent()}
+  lsSave();render();
+  toast(added?'Imported '+added+' shift'+(added>1?'s':'')+(setMsg?' and settings':''):(setMsg?'No new shifts. Settings updated.':'No new shifts in that backup.'));
+}
 var A={
   go:function(a){go(a)},
+  'export':function(){
+    try{var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([backupText()],{type:'application/json'}));a.download='norma-backup-'+dayKey(Date.now())+'.json';
+      document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},2000);toast('Downloading backup. Nothing came? Use Copy as text.')}
+    catch(e){toast('Download blocked here. Use Copy as text.')}
+  },
+  'export-copy':function(){
+    var txt=backupText();
+    function fallback(){var t=document.getElementById('imp-text');if(t){t.value=txt;t.focus();t.select()}toast('Backup text selected. Use Copy from the menu.')}
+    try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(function(){toast('Backup copied. Paste it in the other app.')},fallback);else fallback()}catch(e){fallback()}
+  },
+  'import-text':function(){var t=document.getElementById('imp-text');if(!t||!t.value.trim()){if(t)t.focus();return}importBackup(t.value)},
   'new':function(){S.draft=newDraft();go('start')},
   'd-product':function(a){S.draft.productId=a;var pc=productById(a).colors;if(S.draft.color!=='__other'&&pc.indexOf(S.draft.color)<0)S.draft.color=pc[0];render()},
   'd-color':function(a){S.draft.color=a;render();if(a==='__other'){var i=document.getElementById('color-other');if(i)i.focus()}},
@@ -1165,6 +1197,11 @@ document.addEventListener('click',function(e){
 document.addEventListener('input',function(e){
   var id=e.target.id;
   if(S.view==='start'&&S.draft){if(id==='shift-start')S.draft.start=e.target.value;else if(id==='shift-end')S.draft.end=e.target.value;else if(id==='color-other')S.draft.colorOther=e.target.value;else if(id==='d-reading')S.draft.reading=e.target.value}
+});
+document.addEventListener('change',function(e){
+  if(e.target.id!=='imp-file'||!e.target.files||!e.target.files[0])return;
+  var f=e.target.files[0],r=new FileReader();
+  r.onload=function(){importBackup(r.result)};r.onerror=function(){toast('Could not read that file.')};r.readAsText(f);
 });
 document.addEventListener('keydown',function(e){
   if(e.key==='Enter'){
